@@ -936,9 +936,9 @@
     if (!pv || !pv.decision) return 'unmanaged';
     // 'connect' | 'disconnect' | 'unmanaged' | 'manual-off' | 'manual-on'
     // | 'disabled' | 'blocked' | 'ssid-blind' | 'network-unidentified'
-    // | 'backoff' — the last four are fail-closed / policy states the
-    // engine enforces; they must be surfaced here so preview cannot claim a
-    // connect the engine would refuse.
+    // | 'backoff' — the last states are policy/fail-closed outcomes the
+    // engine enforces; they must be surfaced here so preview cannot claim
+    // a connect the engine would refuse.
     return pv.decision;
   }
   // A condition's persisted type can be the legacy 'wifi' / 'ethernet'

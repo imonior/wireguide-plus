@@ -278,6 +278,20 @@ const (
 	// once per pause — pending ones are pullable via
 	// Tunnel.PendingAddressConflicts so a later GUI start still shows them.
 	EventAddressConflict = "event.address_conflict"
+
+	// EventSSIDUnavailable is broadcast when automation cannot judge an
+	// SSID-conditioned rule because a Wi-Fi uplink is up but no SSID value
+	// is available (data missing — not "SSID does not match"). The engine
+	// fails closed for that tunnel (no Default-State override) and asks the
+	// GUI to re-read the SSID: the GUI re-probes CoreWLAN, reports a fresh
+	// value over MethodReportSSID, and the next evaluation resumes. The
+	// helper edge-detects this so the GUI receives it once per blind episode,
+	// not on every settle recheck.
+	// ssid-blind 时广播：有 WiFi 链路但读不到 SSID（数据缺失，非“不匹配”）。
+	// 引擎对该隧道 fail-closed，并请 GUI 重读 SSID：GUI 重新探测 CoreWLAN、
+	// 经 MethodReportSSID 上报新值，下一次评估即可恢复。helper 做边沿检测，
+	// 每个 blind 周期只通知一次，避免 settle 重查反复刷屏。
+	EventSSIDUnavailable = "event.ssid_unavailable"
 )
 
 // PolicyBlockedPayload describes a refused automatic connection.

@@ -722,6 +722,11 @@ func TestAutomationNormalize_TruncatesAfterFirstNoneMatch(t *testing.T) {
 	}
 }
 
+// TestSSIDUndecidable pins the data-missing vs. true-fact distinction: an
+// empty SSID is only undecidable when a Wi-Fi uplink is actually up. A
+// wired-only machine has no SSID at all, which is a normal, decidable fact.
+// 固定“数据缺失”与“真实事实”的区分：只有 WiFi 链路在线时空 SSID 才不可判。
+// 纯有线机器没有 SSID 是正常、可判的事实。
 func TestSSIDUndecidable(t *testing.T) {
 	wifiUp := InterfaceInfo{Name: "en0", IsWiFi: true, Active: true}
 	wired := InterfaceInfo{Name: "Ethernet", IsWiFi: false, Active: true}

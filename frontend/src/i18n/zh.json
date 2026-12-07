@@ -633,7 +633,7 @@
     "decision_manual_on": "将断开，但已手动连接",
     "decision_disabled": "该隧道已关闭自动化",
     "decision_blocked": "连接被策略或 DNS 拦截规则阻止",
-    "decision_ssid_blind": "SSID 未知 — 暂不动作以避免误连",
+    "decision_ssid_blind": "读不到 SSID —— 暂停等待（正在重试）",
     "decision_network_unidentified": "网络未识别 — 暂不动作",
     "decision_backoff": "连续失败，已延迟重试",
     "default_state": "默认状态",
@@ -645,7 +645,8 @@
     "action_toggle_hint": "点击在该规则的「连接 / 断开」动作间切换",
     "priority_note": "规则自上而下依次评估，第一条命中的规则生效；全部不命中时，隧道收敛到默认状态。",
     "action_connect": "连接",
-    "action_disconnect": "断开"
+    "action_disconnect": "断开",
+    "ssid_unavailable_toast": "已暂停 {tunnels} 的自动化：WiFi 已连接但读不到网络名称，正在自动重试。"
   },
   "scripts": {
     "title": "钩子脚本",

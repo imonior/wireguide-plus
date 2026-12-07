@@ -165,6 +165,19 @@ type AutoConnectPayload struct {
 	TunnelName string `json:"tunnel_name"`
 }
 
+// SSIDUnavailablePayload is broadcast (EventSSIDUnavailable) when automation
+// skipped one or more tunnels whose rules depend on an SSID that could not be
+// read despite a live Wi-Fi uplink. Tunnels names the held tunnels so the GUI
+// can tell the user which automation is paused. The actionable content is the
+// event itself: the GUI re-probes the SSID and reports it back, which lets the
+// next evaluation resume without waiting for a Wi-Fi transition.
+// SSIDUnavailablePayload 在自动化因“有 WiFi 链路但读不到 SSID”跳过隧道时
+// 广播。Tunnels 列出被暂停的隧道，便于 GUI 告知用户。事件本身即行动信号：
+// GUI 重新探测并上报 SSID，下一次评估即可恢复，无需等 WiFi 状态变化。
+type SSIDUnavailablePayload struct {
+	Tunnels []string `json:"tunnels"`
+}
+
 // AddressConflictPayload is broadcast (EventAddressConflict) when another
 // client already owns one of our tunnel addresses on a different adapter,
 // and is what Tunnel.PendingAddressConflicts returns per unresolved conflict.

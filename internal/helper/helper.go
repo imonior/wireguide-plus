@@ -217,6 +217,16 @@ type Helper struct {
 	// report, so evaluation treats the SSID as unknown rather than acting
 	// on the old network's name. Guarded by wifiMu.
 	ssidStampGW string
+	// ssidBlindNotified is the edge detector for EventSSIDUnavailable: the
+	// helper broadcasts the "please re-read the SSID" notice once when the
+	// first ssid-blind tunnel appears, and clears it only after a later
+	// evaluation finds none. Without the edge the 8s settle recheck would
+	// re-notify every round and spam the user with toasts. Guarded by wifiMu.
+	// ssidBlindNotified 是 EventSSIDUnavailable 的边沿检测器：出现首个
+	// ssid-blind 隧道时广播一次“请重读 SSID”通知，直到后续评估发现没有
+	// blind 隧道才清除。否则 8s settle 重查会每轮重复通知、刷屏 toast。
+	// 由 wifiMu 保护。
+	ssidBlindNotified bool
 
 	// reevalMu serialises Automation re-evaluations, as defence in depth:
 	// since the eval-mailbox coalescing (automation_eval.go) the loop in

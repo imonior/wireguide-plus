@@ -633,7 +633,7 @@
     "decision_manual_on": "將斷開，但已手動連線",
     "decision_disabled": "此隧道已關閉自動化",
     "decision_blocked": "連線被策略或 DNS 攔截規則阻止",
-    "decision_ssid_blind": "SSID 未知 — 暫不動作以避免誤連",
+    "decision_ssid_blind": "讀不到 SSID —— 暫停等待（正在重試）",
     "decision_network_unidentified": "網路未識別 — 暫不動作",
     "decision_backoff": "連續失敗，已延遲重試",
     "default_state": "預設狀態",
@@ -645,7 +645,8 @@
     "action_toggle_hint": "點擊在該規則的「連線 / 斷線」動作間切換",
     "priority_note": "規則自上而下依序評估，第一條符合的規則生效；全部不符合時，隧道收斂到預設狀態。",
     "action_connect": "連線",
-    "action_disconnect": "斷線"
+    "action_disconnect": "斷線",
+    "ssid_unavailable_toast": "已暫停 {tunnels} 的自動化：WiFi 已連線但讀不到網路名稱，正在自動重試。"
   },
   "scripts": {
     "title": "鉤子腳本",

@@ -68,6 +68,42 @@ func (h *Helper) loadTunnelBinding(name string) (int, string) {
 	return meta.BindIfIndex, meta.BindIfName
 }
 
+// ssidReportStale reports whether a GUI-reported SSID must be discarded because
+// the network changed after that report. A live GUI is the authoritative SSID
+// source: its CoreWLAN monitor is event-driven and does not re-report an
+// unchanged SSID when the gateway changes, so a gateway mismatch there is not
+// evidence of staleness — treating it as such is what made explicit SSID rules
+// look unknown and blocked their Default State. The gateway stamp is only a
+// fallback for a headless helper, where nobody can refresh the reported name
+// after the GUI exits and the machine moves networks.
+// 判断是否需要因为网络在 GUI 上报 SSID 之后发生变化而丢弃该 SSID。
+// GUI 在线时它是 SSID 的权威来源：CoreWLAN 事件监听只在 SSID 真正变化时上报，
+// 网关变化但 SSID 未变时不会重报，因此此时网关不一致不能证明 SSID 过期；
+// 误判会令显式 SSID 规则变成“未知”，进而挡住 Default State。网关戳记只用于
+// 无 GUI 的回退场景：GUI 退出后若换了网络，没有人能刷新上报的 SSID。
+func ssidReportStale(stampGW, currentGW string, guiAttached bool) bool {
+	return !guiAttached && stampGW != "" && currentGW != "" && stampGW != currentGW
+}
+
+// ssidBlind reports whether a tunnel's policy is UNDECIDABLE this round: the
+// rule set conditions on the SSID while the SSID is missing despite a live
+// Wi-Fi uplink (see NetworkContext.SSIDUndecidable). This is DATA MISSING,
+// not "SSID does not match" — evaluating anyway let a same-SSID static→DHCP
+// switch misconnect a tunnel: the ssid-conditioned disconnect rules could not
+// match an empty SSID, so the Default State of "connect" won the round.
+// Fail closed: take no action until the SSID is known again. A wired-only
+// machine has no active Wi-Fi interface, so an empty SSID is a true fact and
+// never blinds; a subnet/time/gateway-only rule set never blinds either.
+// ssidBlind 表示某隧道本轮策略是否“不可判”：规则依赖 SSID，但有 WiFi 链路时
+// SSID 缺失（见 NetworkContext.SSIDUndecidable）。这是“数据缺失”，不是
+// “SSID 不匹配”——照常求值会让同名网络静态→DHCP 切换误连隧道：条件断开
+// 规则匹配不上空 SSID，default=connect 因此胜出。此时 fail-closed，等 SSID
+// 已知再动作。纯有线机器没有活跃 WiFi 接口，空 SSID 是真实事实、不触发
+// blind；只含子网/时间/网关条件的规则集也不会触发。
+func ssidBlind(rules []wifi.Rule, ctx wifi.NetworkContext) bool {
+	return ctx.SSIDUndecidable() && wifi.RulesReferenceSSID(rules)
+}
+
 // currentNetworkContext builds the NetworkContext automation rules are
 // evaluated against — the single source for both the live engine
 // (reevaluateAutomation) and the read-only preview, so `wireguideplus ctl
@@ -75,12 +111,19 @@ func (h *Helper) loadTunnelBinding(name string) (int, string) {
 //
 // SSID staleness: on macOS the SSID only arrives via GUI reports (the
 // root helper can't read it). If the GUI has exited and the machine then
-// moved networks, that value is stale. A gateway MAC different from the
-// one stamped at report time proves the network changed since the report,
-// so the SSID is treated as unknown — SSID rules stop matching rather
-// than misfiring on the old network's name, while subnet/MAC rules keep
-// working off fresh data. An empty stamp (no report yet, or gateway
-// unknown at report time) never invalidates.
+// moved networks, that value is stale; a gateway MAC different from the
+// one stamped at report time proves it, so the headless helper treats the
+// SSID as unknown. While a GUI is attached, its report stays authoritative
+// even across a gateway change — the GUI is the source that would refresh
+// the SSID, so overwriting its live value with an empty string is what
+// makes matching rules look blind and blocks the Default State. An empty
+// stamp (no report yet, or gateway unknown at report time) never invalidates.
+// SSID 过期判定：macOS 上 SSID 只能由 GUI 上报（root helper 自身读不到）。
+// GUI 退出后若机器换了网络，上报值就过期了；网关 MAC 与上报时戳记不同即可
+// 证明这一点，所以无 GUI 的 helper 会把 SSID 当作未知。GUI 在线时其上报值
+// 始终是权威的，网关变化也不应清空它——GUI 本身就是刷新 SSID 的来源，
+// 用空串覆盖反而会把本应匹配的规则误判为条件不成立。
+// 空戳记（尚未上报，或上报时网关未知）永不触发过期。
 func (h *Helper) currentNetworkContext() wifi.NetworkContext {
 	ssid := ""
 	if h.wifiMon != nil {
@@ -91,9 +134,11 @@ func (h *Helper) currentNetworkContext() wifi.NetworkContext {
 		h.wifiMu.Lock()
 		stamp := h.ssidStampGW
 		h.wifiMu.Unlock()
-		if stamp != "" && stamp != gw {
+		guiAttached := h.server != nil && h.server.HasControlConn()
+		if ssidReportStale(stamp, gw, guiAttached) {
 			slog.Debug("SSID considered stale: gateway changed since GUI report",
-				"ssid", ssid, "stamped_gw", stamp, "current_gw", gw)
+				"ssid", ssid, "stamped_gw", stamp, "current_gw", gw,
+				"gui_attached", guiAttached)
 			ssid = ""
 		}
 	}
@@ -126,17 +171,17 @@ const (
 	// settleRecheckDelay is how long after an evaluation that acted (or
 	// skipped a tunnel as SSID-blind) a follow-up re-evaluation runs. The
 	// coalesced engine only re-runs on the next event, and a mid-flap
-	// context (SSID blanked while its network is otherwise back) may never
-	// be followed by one: macOS has no 30s poll, and an SSID that returned
-	// to its old value fires no transition. The recheck re-samples the
-	// context so the engine converges without depending on an event.
+	// context may never be followed by one: macOS has no 30s poll, and an
+	// SSID that returned to its old value fires no transition. The recheck
+	// re-samples the context so the engine converges without an event.
+	// settleRecheckDelay 是“动作过或跳过 blind 隧道”后 follow-up 重查的间隔。
 	settleRecheckDelay = 8 * time.Second
 
 	// evalReasonSettle tags the follow-up recheck. A settle recheck that
-	// still finds things blind or acts again schedules no further recheck
-	// on purpose: the normal triggers remain the safety net and a
-	// self-perpetuating 8s timer would replace the quiet fail-closed skip
-	// with a steady evaluation loop.
+	// still finds blind tunnels or acts again schedules no further recheck
+	// on purpose: the normal triggers (including the GUI SSID re-report)
+	// remain the safety net and a self-perpetuating 8s timer would replace
+	// the quiet fail-closed skip with a steady evaluation loop.
 	evalReasonSettle = "settle-recheck"
 
 	// evalReasonStartup tags the one-shot evaluation the helper runs
@@ -210,20 +255,6 @@ func reconcileAction(state wifi.DesiredState, active, manualOff, manualOn bool) 
 	return ""
 }
 
-// ssidBlind reports whether one tunnel's policy is UNDECIDABLE this
-// round: the rule set conditions on the SSID while the SSID is unknown
-// (a Wi-Fi uplink is present but no report backs it — see
-// NetworkContext.SSIDUndecidable). Evaluating anyway is what let a
-// same-SSID static→DHCP switch misconnect a tunnel: the ssid-conditioned
-// disconnect rules could not match an empty SSID, so the Default State
-// of "connect" won the round and brought the tunnel up. Fail closed:
-// take no action on such a tunnel until the SSID is known again — a
-// refused decision costs seconds, a wrong one costs an unwanted tunnel
-// that (on macOS, with no poll) can persist until the next event.
-func ssidBlind(rules []wifi.Rule, ctx wifi.NetworkContext) bool {
-	return ctx.SSIDUndecidable() && wifi.RulesReferenceSSID(rules)
-}
-
 // reevaluateAutomation drives every tunnel that has Automation rules
 // toward its desired state for the current network context (SSID +
 // physical-interface subnets). This runs entirely inside the helper, so
@@ -234,9 +265,10 @@ func ssidBlind(rules []wifi.Rule, ctx wifi.NetworkContext) bool {
 // an explicit Default State is never touched; a default-only policy
 // always converges on its Default State. On an UNIDENTIFIED network the
 // whole evaluation is skipped (see below) — no condition, no action. A
-// tunnel whose rules depend on an SSID that is currently unknown is
-// skipped individually (see ssidBlind) — the Default State never
-// overrides conditions the context cannot judge.
+// tunnel whose rules depend on an SSID that is currently unreadable (live
+// Wi-Fi uplink, no SSID value) is skipped individually (see ssidBlind) and
+// the GUI is asked to re-read it — the Default State never overrides
+// conditions the context cannot judge.
 //
 // Concurrency: triggers must NOT call this directly — they post through
 // requestAutomationEval, and automationEvalLoop is the only caller. A
@@ -321,12 +353,14 @@ func (h *Helper) reevaluateAutomation(reason string) {
 		active[n] = true
 	}
 
-	// acted: this round carried out a connect/disconnect; blindSkipped:
-	// this round skipped at least one tunnel because its rules depend on
-	// an SSID that is currently unknown. Either means a decision is in
-	// flight or deferred on context data that may land without firing any
-	// event — re-sample it shortly (see settleRecheckDelay).
-	var acted, blindSkipped bool
+	// acted records whether this round carried out a connect/disconnect.
+	// blindTunnels collects tunnels skipped because their SSID rules are
+	// undecidable (live Wi-Fi, no SSID) — the GUI is asked to re-read the
+	// SSID so evaluation can resume. Both mean a decision is in flight or
+	// deferred on data that may land without firing any event — re-sample
+	// shortly (see settleRecheckDelay).
+	var acted bool
+	var blindTunnels []string
 
 	for _, name := range auto.PolicyTunnelNames() {
 		// A tunnel the user exempted from automation is never touched: its
@@ -369,7 +403,7 @@ func (h *Helper) reevaluateAutomation(reason string) {
 			h.disconnectAutoManaged(name)
 		case "unresolved":
 			if d.SSIDBlind {
-				blindSkipped = true
+				blindTunnels = append(blindTunnels, name)
 			}
 			slog.Info("automation: skip",
 				"category", "network",
@@ -406,12 +440,32 @@ func (h *Helper) reevaluateAutomation(reason string) {
 		}
 	}
 
+	// Ask the GUI to re-read the SSID on the blind EDGE (first blind tunnel
+	// after a non-blind round). Re-sampling inside the helper cannot help:
+	// on macOS only the GUI can read SSID, so the only way out of a blind
+	// episode is a fresh GUI report. Edge-detecting keeps the 8s settle
+	// recheck from re-notifying every round and spamming toasts.
+	// 在 blind 边沿（由非 blind 轮进入首个 blind 隧道）请 GUI 重读 SSID。
+	// helper 自己重采样无效：macOS 上只有 GUI 能读 SSID，唯一的出路是
+	// GUI 重新上报。边沿检测避免 8s settle 重查每轮都通知、刷屏 toast。
+	h.wifiMu.Lock()
+	wasBlind := h.ssidBlindNotified
+	nowBlind := len(blindTunnels) > 0
+	h.ssidBlindNotified = nowBlind
+	h.wifiMu.Unlock()
+	if nowBlind && !wasBlind && h.server != nil {
+		h.server.Broadcast(ipc.EventSSIDUnavailable,
+			ipc.SSIDUnavailablePayload{Tunnels: blindTunnels})
+		slog.Info("automation: asked GUI to re-read SSID",
+			"category", "network", "tunnels", blindTunnels, "reason", reason)
+	}
+
 	// One-shot settle recheck: after an action or a blind skip, re-sample
 	// the context shortly so the engine converges even when the healing
 	// state change fires no event (the macOS case: no poll, and an SSID
 	// returning to its old value transitions nothing). Deliberately not
 	// scheduled from a settle recheck itself — see evalReasonSettle.
-	if (acted || blindSkipped) && reason != evalReasonSettle {
+	if (acted || nowBlind) && reason != evalReasonSettle {
 		go func() {
 			select {
 			case <-h.done:
@@ -426,14 +480,16 @@ func (h *Helper) reevaluateAutomation(reason string) {
 // reconnectPolicyBlocked answers the monitor's question for one tunnel:
 // may automation put it back up right now? It mirrors reevaluateAutomation
 // exactly — fresh settings read, both policy maps count, the same manual
-// latches, the same unidentified-network skip, the same SSID-blind
-// gate — because the two paths
-// acting on DIFFERENT verdicts is what lets a stale-handshake reconnect
-// connect a tunnel whose rule says disconnect (reconfiguring the IP
-// address flaps en0, the flap reads as a dead connection, and the blind
-// restore outran the rules). Any doubt it cannot resolve (settings
-// unreadable) fails OPEN to the monitor's legacy behaviour: the 30s
-// engine evaluation is seconds away and remains the authority.
+// latches, the same unidentified-network skip and the same SSID-blind
+// gate — because the two paths acting on DIFFERENT verdicts is what lets a
+// stale-handshake reconnect connect a tunnel whose rule says disconnect
+// (reconfiguring the IP flaps en0, the flap reads as a dead connection, and
+// the blind restore outran the rules). An ssid-blind decision is data-missing
+// and waits for the GUI SSID re-read, exactly as in the engine. Any doubt it
+// cannot resolve (settings unreadable) fails OPEN to the monitor's legacy
+// behaviour: the engine evaluation is seconds away and remains the authority.
+// 与实时引擎完全镜像（同样的门控、SSID-blind 门），避免重连路径在半已知
+// 上下文里盖过规则、误连本应断开的隧道。
 func (h *Helper) reconnectPolicyBlocked(name string) bool {
 	if name == "" {
 		return false
@@ -592,7 +648,7 @@ func (h *Helper) handleAutomationPreview(_ json.RawMessage) (interface{}, error)
 			case d.Action == "blocked":
 				decision = "blocked"
 			case d.Action == "unresolved" && d.SSIDBlind:
-				// ssid-blind: the engine refuses to act on a half context,
+				// ssid-blind: the engine refuses to act on missing data,
 				// so preview must not claim connect either.
 				decision = "ssid-blind"
 			case d.Action == "unresolved":

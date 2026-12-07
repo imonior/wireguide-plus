@@ -4,6 +4,13 @@ All notable changes to WireGuide Plus will be documented in this file.
 
 > 简体中文: [CHANGELOG.zh.md](CHANGELOG.zh.md) · English: [CHANGELOG.md](CHANGELOG.md) · 日本語: [CHANGELOG.ja.md](CHANGELOG.ja.md) · 한국어: [CHANGELOG.ko.md](CHANGELOG.ko.md)
 
+## [3.3.5] - 2026-12-07
+
+### 🐛 修復
+
+- **以 SSID 為基礎的自動化不再把閘道變化誤判為網路不可讀。** Wi-Fi 網路就地重新設定時（例如路由器變更 LAN 位址），閘道 MAC 會改變，但 SSID 仍然有效。現在只要 GUI 保持連線，helper 就信任 GUI 回報的 SSID，僅在無 GUI 的背景下才套用閘道戳記的過期判定。要求該 SSID 的隧道繼續正常判定，而不會被當成無法判定而暫停；一旦沒有規則命中，`預設狀態 = 連線` 隨即生效——先前這類重新設定後隧道一直不連線的問題已解決。純有線情境不變：沒有活躍 Wi-Fi 介面時，空 SSID 仍是正常事實。
+- **SSID 確實讀不到時會失敗關閉、發出通知，並持續重試直到恢復。** 若 Wi-Fi 在線但讀不到目前 SSID（例如尚未授予 macOS 位置服務權限），依賴 SSID 規則的隧道會被暫停，而不會讓預設狀態把它們連到規則本想避開的網路上。程式會彈出被動通知列出被暫停的隧道，並開始重新讀取 SSID。重新探測現在帶退避並持續進行，直到真正讀到值為止，因此稍後授予權限仍能解除暫停；先前有限次重試可能讓隧道無限期卡住。helper 每個週期只通知一次，避免重複彈窗。
+
 ## [3.3.3] - 2026-11-19
 
 ### ✨ 新增

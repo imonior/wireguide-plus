@@ -4,6 +4,13 @@ All notable changes to WireGuide Plus will be documented in this file.
 
 > 简体中文: [CHANGELOG.zh.md](CHANGELOG.zh.md) · 繁體中文: [CHANGELOG.zh-TW.md](CHANGELOG.zh-TW.md) · 日本語: [CHANGELOG.ja.md](CHANGELOG.ja.md) · 한국어: [CHANGELOG.ko.md](CHANGELOG.ko.md)
 
+## [3.3.5] - 2026-12-07
+
+### 🐛 Fixed
+
+- **SSID-based automation no longer mistakes a gateway change for an unreadable network.** When a Wi-Fi network reconfigures in place (for example a router changes its LAN address), the gateway MAC changes but the SSID is still valid. The helper now trusts a GUI-reported SSID while the GUI is attached and only applies the gateway-stamp staleness check when running headless. A tunnel whose rules require that SSID keeps judging normally instead of being held as undecidable, so `default = connect` resumes as soon as no rule matches — the reported case of a tunnel staying down after such a reconfiguration is resolved. The wired-only case is unchanged: with no active Wi-Fi interface an empty SSID remains a normal fact.
+- **A genuinely unreadable SSID now fails closed with a notification and keeps retrying until it recovers.** If Wi-Fi is up but the current SSID cannot be read (for example macOS Location Services permission has not been granted yet), tunnels whose rules depend on the SSID are held rather than letting the Default State connect them onto a network the rules meant to keep them off. The app raises a passive notification naming the held tunnels and starts re-reading the SSID. The re-probe now continues with backoff until a value is actually read, so granting permission later still releases the hold; previously a bounded retry burst could leave the tunnel held indefinitely. The helper notifies once per episode to avoid repeated toasts.
+
 ## [3.3.3] - 2026-11-19
 
 ### ✨ Added

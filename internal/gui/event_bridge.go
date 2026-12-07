@@ -219,6 +219,28 @@ func (b *eventBridge) handleEvent(method string, params json.RawMessage) {
 		} else {
 			b.app.Event.Emit("auto_connected", payload)
 		}
+	case ipc.EventSSIDUnavailable:
+		// Automation held one or more tunnels because an SSID-conditioned
+		// rule could not be judged: a Wi-Fi uplink is up but no SSID value
+		// arrived (data missing, not "SSID mismatch"). Tell the user which
+		// tunnels are paused, then re-probe CoreWLAN here — on macOS only
+		// the GUI can read SSID, so a fresh report is the only way to
+		// release the helper's fail-closed hold. The re-probe is coalesced
+		// and backs off, so repeated notices cannot spin and a permission
+		// grant arriving after the first attempts still releases the hold.
+		// 自动化因“有 WiFi 链路但读不到 SSID”暂停了若干隧道（数据缺失，
+		// 非“SSID 不匹配”）。告知用户哪些隧道被暂停，并在此重探测 CoreWLAN：
+		// macOS 上只有 GUI 能读 SSID，新上报是解除 helper fail-closed 的
+		// 唯一途径。重探测已合并且带退避，重复通知不会空转，晚授予权限也能生效。
+		var payload ipc.SSIDUnavailablePayload
+		if err := json.Unmarshal(params, &payload); err != nil {
+			slog.Debug("event bridge: unmarshal ssid_unavailable failed", "error", err)
+		} else {
+			slog.Info("automation held tunnels: SSID unreadable",
+				"category", "network", "tunnels", payload.Tunnels)
+			b.app.Event.Emit("ssid_unavailable", payload)
+			RequestSSIDReprobe()
+		}
 	case ipc.EventPolicyBlocked:
 		// Automation refused to connect a tunnel because its policies
 		// conflict with another tunnel (principle 25). The helper already

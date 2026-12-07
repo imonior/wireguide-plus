@@ -127,12 +127,16 @@ pick the NIC manually.
   at the top of the Automation editor). A tunnel with neither rules nor a
   Default State is never touched by automation; setting only a Default State
   (zero rules) makes the tunnel always converge to it.
-- **SSID-blind, fail closed**: if the current network's SSID is momentarily
-  unknown — a Wi-Fi interface that flapped back up before its identity was
-  re-reported, the same-SSID reconfiguration case — rules conditioned on the
-  SSID are treated as **undecidable**, and that tunnel is skipped for the
-  round. The Default State never silently overrides conditions the engine
-  cannot yet judge; evaluation resumes the moment the SSID is known again.
+- **Unreadable SSID fails closed, then retries**: if a Wi-Fi uplink is up but
+  the current SSID cannot be read (data missing — not "SSID does not match"),
+  any tunnel whose rules depend on the SSID is held for the round. The Default
+  State never overrides a condition the context cannot judge, so a
+  `default = connect` tunnel is not brought up on a network the rules meant to
+  keep it down. The app notifies you which tunnels are paused and immediately
+  re-probes the SSID; evaluation resumes automatically as soon as a fresh
+  value arrives. On a **wired-only** machine (no active Wi-Fi interface) an
+  empty SSID is a normal fact — SSID conditions simply do not match and the
+  Default State applies, with no hold and no notification.
 - Rule editing shows **live match indicators**: while the Automation editor is
   open, every condition shows whether it currently matches the live network, the
   first effective rule is highlighted as "in use", and a top bar shows the

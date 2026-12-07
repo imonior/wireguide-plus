@@ -169,18 +169,22 @@ type NetworkContext struct {
 	Now time.Time
 }
 
-// SSIDUndecidable reports whether the current SSID is UNKNOWN rather
-// than merely absent: a Wi-Fi interface carries a routable address while
-// the context's SSID is empty. On macOS the SSID reaches the helper only
-// through GUI reports, and a same-SSID network switch (static → DHCP
-// reconfig) briefly blanks the report and the gateway stamp that
-// validates it while the interface and its address are already back —
-// so an empty SSID there means "data missing", not "not on Wi-Fi".
-// Without this distinction an ssid-conditioned disconnect rule cannot
-// match, the tunnel's Default State silently wins, and a tunnel the
-// rules say must stay disconnected connects during the flap. When no
-// Wi-Fi interface holds an address, an empty SSID IS a true fact and
-// ssid conditions legitimately fail to match.
+// SSIDUndecidable reports whether the current SSID is UNKNOWN rather than
+// merely absent: a Wi-Fi interface carries a routable address while the
+// context's SSID is empty. On macOS the SSID reaches the helper only through
+// GUI reports, and a same-SSID network switch (static → DHCP reconfig)
+// briefly blanks the report while the interface and its address are already
+// back — so an empty SSID there means "data missing", not "not on Wi-Fi".
+// Evaluating SSID rules on that empty value would let the Default State win
+// and bring up a tunnel the rules meant to keep down. On a wired-only machine
+// no active Wi-Fi interface exists, so an empty SSID is a true fact and SSID
+// conditions legitimately fail to match (no fail-closed, no retry prompt).
+// SSID 不可判指 SSID 未知而非确实为空：存在带可路由地址的 WiFi 接口，但
+// 上下文里的 SSID 为空。macOS 上 SSID 只能由 GUI 上报，同名网络切换时上报
+// 会短暂变空，而接口和地址已经恢复——此时空 SSID 表示“数据缺失”，不是
+// “不在 WiFi”。在这种空值上跑 SSID 规则会让 Default State 胜出，误连本应
+// 断开的隧道。纯有线机器没有活跃 WiFi 接口，空 SSID 是真实事实，SSID 条件
+// 正常不匹配即可（不 fail-closed、不提示重试）。
 func (ctx NetworkContext) SSIDUndecidable() bool {
 	if ctx.SSID != "" {
 		return false
@@ -193,10 +197,12 @@ func (ctx NetworkContext) SSIDUndecidable() bool {
 	return false
 }
 
-// RulesReferenceSSID reports whether any condition in the rule list
-// depends on the current SSID (the ssid and wifi conditions). Only such
-// rule sets are affected when the SSID is undecidable; subnet, gateway,
-// interface, ethernet and time rules keep judging from fresh data.
+// RulesReferenceSSID reports whether any condition in the rule list depends
+// on the current SSID (the ssid and wifi conditions). Only such rule sets are
+// affected when the SSID is undecidable; subnet, gateway, interface, ethernet
+// and time rules keep judging from fresh data.
+// 规则是否依赖当前 SSID（ssid 与 wifi 条件）。只有这类规则集会在 SSID
+// 不可判时受影响；子网、网关、接口、以太网和时间规则继续用新鲜数据判断。
 func RulesReferenceSSID(rules []Rule) bool {
 	for _, r := range rules {
 		for _, c := range r.When {

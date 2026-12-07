@@ -160,6 +160,7 @@
   let configChangedUnsub = null;
   let tunnelsChangedUnsub = null;
   let policyBlockedUnsub = null;
+  let ssidUnavailableUnsub = null;
   let dnsPathConflictUnsub = null;
   let addressConflictUnsub = null;
   let criticalErrors = []; // array of { where, detail, at } — shown as a persistent banner
@@ -333,6 +334,16 @@
       showToast($t('policy.blocked_toast', { tunnel: p.tunnel || '', reason: p.reason || '' }));
     });
 
+    // Automation held SSID-conditioned tunnels because a Wi-Fi uplink is up
+    // but no SSID could be read (data missing, not "SSID mismatch"). Passive
+    // toast: the helper fails closed and the GUI is already re-probing the
+    // SSID, so there is nothing for the user to answer here.
+    ssidUnavailableUnsub = Events.On('ssid_unavailable', (event) => {
+      const p = event.data || {};
+      const tunnels = (p.tunnels || []).join(', ');
+      showToast($t('automation.ssid_unavailable_toast', { tunnels }));
+    });
+
     // A MANUAL connect is parked because another connected tunnel already
     // carries the system's DNS resolve path. The helper is waiting for an
     // answer — it neither connects nor fails until we reply.
@@ -475,6 +486,7 @@
     if (wifiSsidUnsub) wifiSsidUnsub();
     if (autoConnectedUnsub) autoConnectedUnsub();
     if (criticalErrorUnsub) criticalErrorUnsub();
+    if (ssidUnavailableUnsub) ssidUnavailableUnsub();
     if (updateUnsub) updateUnsub();
     if (configChangedUnsub) configChangedUnsub();
     if (tunnelsChangedUnsub) tunnelsChangedUnsub();

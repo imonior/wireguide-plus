@@ -770,12 +770,18 @@ func (h *Helper) handleReportSSID(params json.RawMessage) (interface{}, error) {
 	h.wifiMon.ReportExternalSSID(req.SSID)
 	// Always re-request an evaluation, even when the reported SSID equals
 	// the cached one and the monitor fires no transition: the fresh stamp
-	// just restored the SSID's credibility (an SSID-blind context becomes
+	// restores the SSID's credibility (an ssid-blind context becomes
 	// decidable again), and on macOS that transition-free healing moment
 	// would otherwise wait for an unrelated route event or the next poll —
-	// the window in which misconnections used to persist. The mailbox
+	// the window in which misconnections used to persist. This is also the
+	// reply path for EventSSIDUnavailable: the GUI re-probes and reports,
+	// and the next evaluation resumes the held tunnel. The mailbox
 	// coalesces, so a periodic re-report costs nothing when a decision is
 	// already pending.
+	// 即使上报值与缓存相同也总是请求评估：新戳记恢复了 SSID 的可信度
+	// （ssid-blind 变为可判），macOS 上这个无状态跃迁的恢复时刻否则要等
+	// 下一个路由事件或轮询。这也是 EventSSIDUnavailable 的回复路径：
+	// GUI 重探测并上报，下一次评估恢复被暂停的隧道。
 	h.requestAutomationEval("ssid-report")
 	return ipc.Empty{}, nil
 }
